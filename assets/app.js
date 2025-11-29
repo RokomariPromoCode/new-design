@@ -1,429 +1,689 @@
-(function() {
-  // Utils
-  const qs = (sel, scope = document) => scope.querySelector(sel);
-  const qsa = (sel, scope = document) => Array.from(scope.querySelectorAll(sel));
+/* assets/app.js - fixed */
+(function(){
+  'use strict';
 
-  function escapeHtml(str) {
-    if (!str) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
+  // prefer runtime SITE_BASE if set by layout, otherwise fallback to literal (keeps previous behavior)
+  const SITE_BASE = (typeof window !== 'undefined' && window.SITE_BASE) ? window.SITE_BASE : '/';
+
+  const qs = (s,p=document)=>p.querySelector(s);
+  const qsa = (s,p=document)=>Array.from((p||document).querySelectorAll(s));
+
+  function resolveUrl(u){
+    if(!u) return u;
+    u = String(u).trim();
+    if(/^https?:\/\//i.test(u)) return u;
+    if(!u.startsWith('/')) u = '/' + u;
+    if(!SITE_BASE) return u;
+    return (SITE_BASE + u).replace(/\/{2,}/g,'/');
   }
 
-  async function fetchJson(url) {
+  async function fetchJson(path){
     try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) throw new Error('Network error');
-      const data = await res.json();
-      return Array.isArray(data) ? data : [];
-    } catch (err) {
-      console.error('Failed to load', url, err);
+      const url = resolveUrl(path);
+      const res = await fetch(url, {cache:'no-store'});
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } catch(err){
+      console.warn('fetchJson', err, path);
       return [];
     }
   }
 
-  const CATEGORIES = [
-    { key: 'best_seller', name: 'Best Seller', json: 'data/best_seller.json', page: 'best-seller.html' },
-    { key: 'books', name: 'Books', json: 'data/books.json', page: 'books.html' },
-    { key: 'electronics', name: 'Electronics', json: 'data/electronics.json', page: 'electronics.html' },
-    { key: 'foods', name: 'Foods', json: 'data/foods.json', page: 'foods.html' },
-    { key: 'kids_toys', name: 'Kids Toys', json: 'data/kids-toys.json', page: 'kids-toys.html' },
-    { key: 'beauty', name: 'Beauty', json: 'data/beauty.json', page: 'beauty.html' },
-    { key: 'others', name: 'Others', json: 'data/others.json', page: 'others.html' }
-  ];
-
-  const DataStore = {
-    cache: {},
-    async getCategoryData(key) {
-      if (this.cache[key]) return this.cache[key];
-      const cat = CATEGORIES.find(c => c.key === key);
-      if (!cat) return [];
-      const data = await fetchJson(cat.json);
-      this.cache[key] = data;
-      return data;
-    },
-    async preloadAll() {
-      await Promise.all(CATEGORIES.map(c => this.getCategoryData(c.key)));
-      return this.cache;
-    }
-  };
-
-  // Card factory
-  function createPromoCard(item, options = {}) {
-    const card = document.createElement('article');
-    card.className = 'promo-card';
-
-    const imgWrap = document.createElement('div');
-    imgWrap.className = 'promo-card-image';
-    const img = document.createElement('img');
-    img.alt = item.title ? item.title : 'Product image';
-    img.src = item.img || 'assets/placeholder.png';
-    img.addEventListener('error', () => {
-      img.src = 'assets/placeholder.png';
-    });
-    imgWrap.appendChild(img);
-
-    const body = document.createElement('div');
-    body.className = 'promo-card-body';
-
-    const title = document.createElement('h4');
-    title.className = 'promo-title';
-    title.textContent = item.title || 'Untitled item';
-    body.appendChild(title);
-
-    const meta = document.createElement('div');
-    meta.className = 'promo-meta';
-    let metaCount = 0;
-    if (item.author) {
-      const span = document.createElement('span');
-      span.textContent = 'লেখক: ' + item.author;
-      meta.appendChild(span);
-      metaCount++;
-    }
-    if (item.seller) {
-      if (metaCount > 0) {
-        const dot = document.createElement('span');
-        dot.className = 'promo-meta-dot';
-        dot.textContent = '•';
-        meta.appendChild(dot);
-      }
-      const span = document.createElement('span');
-      span.textContent = 'বিক্রেতা: ' + item.seller;
-      meta.appendChild(span);
-      metaCount++;
-    }
-    if (metaCount > 0) {
-      body.appendChild(meta);
-    }
-
-    if (item.desc) {
-      const desc = document.createElement('p');
-      desc.className = 'promo-desc';
-      desc.textContent = item.desc;
-      body.appendChild(desc);
-    }
-
-    const cta = document.createElement('div');
-    cta.className = 'promo-cta';
-
-    const hint = document.createElement('span');
-    hint.className = 'promo-hint';
-    hint.textContent = 'ডিসকাউন্ট পেতে এখানে কিনুন';
-    cta.appendChild(hint);
-
-    const btn = document.createElement('a');
-    btn.className = 'btn btn-primary';
-
-    if (item.link) {
-      btn.href = item.link;
-      btn.target = '_blank';
-      btn.rel = 'noopener noreferrer';
-      btn.textContent = options.buttonText || 'Get Discount';
-    } else {
-      btn.href = 'javascript:void(0)';
-      btn.classList.add('btn-disabled');
-      btn.textContent = 'Link not provided';
-    }
-    cta.appendChild(btn);
-
-    body.appendChild(cta);
-
-    card.appendChild(imgWrap);
-    card.appendChild(body);
-
-    return card;
+  function escapeHtml(str){ return String(str||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'" :'&#39;'}[c])); }
+  function safe(x){ return x==null ? '' : x; }
+  function cleanDesc(s){
+    if(!s) return '';
+    let t = String(s).replace(/<\s*br\s*\/?>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+    if(t.length <= 140) return t;
+    const cut = t.lastIndexOf(' ', 120) || 120;
+    return t.slice(0,cut) + '...';
   }
 
-  function createSeeMoreCard(categoryName, pageUrl) {
-    const card = document.createElement('article');
-    card.className = 'promo-card see-more-card';
-
-    const body = document.createElement('div');
-    body.className = 'see-more-body';
-
-    const h = document.createElement('h4');
-    h.className = 'see-more-title';
-    h.textContent = `আরো ${categoryName} ডিল দেখুন`;
-    body.appendChild(h);
-
-    const p = document.createElement('p');
-    p.className = 'see-more-text';
-    p.textContent = 'সমস্ত কুপন, ব্যাংক অফার ও সিজনাল ডিসকাউন্ট এক জায়গায় পেতে বিস্তারিত পেইজে চলে যান।';
-    body.appendChild(p);
-
-    const btn = document.createElement('a');
-    btn.href = pageUrl;
-    btn.className = 'btn btn-primary';
-    btn.textContent = 'See more deals';
-    body.appendChild(btn);
-
-    card.appendChild(body);
-    return card;
+  function normalize(arr){
+    if(!Array.isArray(arr)) return [];
+    return arr.map(it=>({
+      title: String(it.title || '').trim(),
+      author: String(it.author || it.writer || '').trim(),
+      seller: String(it.seller || '').trim(),
+      img: String(it.img || it.image || '').trim(),
+      desc: cleanDesc(it.desc || it.description || ''),
+      link: String(it.link || it.url || '#').trim()
+    }));
   }
 
-  // Header search
-  function initHeaderSearch() {
-    const input = qs('#site-search');
-    const dropdown = qs('#search-results');
-    const clearBtn = qs('.search-clear');
-    if (!input || !dropdown || !clearBtn) return;
+  // Deterministic shuffle that changes order once per hour (per key)
+  function hourlyShuffle(list, key){
+    if(!Array.isArray(list) || !list.length) return list || [];
+    const stamp = new Date();
+    const hourStamp = stamp.getUTCFullYear() + '-' +
+      String(stamp.getUTCMonth()+1).padStart(2,'0') + '-' +
+      String(stamp.getUTCDate()).padStart(2,'0') + '-' +
+      String(stamp.getUTCHours()).padStart(2,'0');
+    const seedStr = String(key || 'default') + '|' + hourStamp;
 
-    let allItems = [];
-    let isLoaded = false;
-
-    DataStore.preloadAll().then(cache => {
-      allItems = [];
-      CATEGORIES.forEach(cat => {
-        const items = cache[cat.key] || [];
-        items.forEach(it => {
-          allItems.push({
-            ...it,
-            _categoryKey: cat.key,
-            _categoryName: cat.name
-          });
-        });
-      });
-      isLoaded = true;
-    });
-
-    function closeDropdown() {
-      dropdown.classList.remove('visible');
-      dropdown.innerHTML = '';
+    let h = 0;
+    for(let i=0;i<seedStr.length;i++){
+      h = Math.imul(31, h) + seedStr.charCodeAt(i) | 0;
+    }
+    let seed = h >>> 0;
+    function rand(){
+      // simple LCG
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
     }
 
-    function renderResults(results, query) {
-      if (!results.length) {
-        dropdown.innerHTML = `
-          <div class="search-empty-state">
-            "${escapeHtml(query)}" এর জন্য কোনো রেজাল্ট পাওয়া যায়নি। অন্য কীওয়ার্ড দিয়ে চেষ্টা করুন।
+    const arr = list.slice();
+    for(let i=arr.length-1;i>0;i--){
+      const j = Math.floor(rand() * (i+1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function createCard(item){
+    const title = safe(item.title);
+    const author = safe(item.author || '');
+    const seller = safe(item.seller || '');
+    const desc = cleanDesc(item.desc || '');
+    const img = safe(item.img);
+    const link = safe(item.link || '#');
+
+    const article = document.createElement('article');
+    article.className = 'card';
+    article.innerHTML = `
+      <div class="card-content">
+        <div class="media">${ img ? `<img src="${escapeHtml(img)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" width="260" height="260">` : '<div class="no-image">No image</div>' }</div>
+        <div class="body">
+          <h4 class="title">${escapeHtml(title)}</h4>
+          <div class="meta">${author ? 'লেখক: '+escapeHtml(author) : ''} ${seller ? ' • বিক্রেতা: '+escapeHtml(seller) : ''}</div>
+          <p class="desc">${escapeHtml(desc)}</p>
+          <div class="card-bottom">
+            <div class="discount-text">ডিসকাউন্ট পেতে এখানে কিনুন</div>
+            <a class="btn" href="${escapeHtml(link)}" target="_blank" rel="noopener">Buy Now</a>
           </div>
-        `;
-        dropdown.classList.add('visible');
-        return;
-      }
-
-      const limited = results.slice(0, 10);
-      const itemsHtml = limited.map(item => {
-        const metaParts = [];
-        if (item.author) metaParts.push('লেখক: ' + escapeHtml(item.author));
-        if (item.seller) metaParts.push('বিক্রেতা: ' + escapeHtml(item.seller));
-        const metaText = metaParts.join(' • ');
-        return `
-          <li class="search-result-item" data-link="${item.link ? escapeHtml(item.link) : ''}" data-category-page="${escapeHtml(getCategoryPageUrl(item._categoryKey))}">
-            <div class="search-result-title">${escapeHtml(item.title || 'Untitled')}</div>
-            <div class="search-result-meta">
-              ${metaText || ''}
-              <span class="search-result-category">${escapeHtml(item._categoryName)}</span>
-            </div>
-          </li>
-        `;
-      }).join('');
-
-      dropdown.innerHTML = `
-        <div class="search-result-header">Top results</div>
-        <ul class="search-result-list">
-          ${itemsHtml}
-        </ul>
-      `;
-      dropdown.classList.add('visible');
-    }
-
-    function getCategoryPageUrl(key) {
-      const cat = CATEGORIES.find(c => c.key === key);
-      return cat ? cat.page : 'index.html';
-    }
-
-    function handleInput() {
-      const query = input.value.trim();
-      if (query.length === 0) {
-        clearBtn.classList.remove('visible');
-        closeDropdown();
-        return;
-      }
-      clearBtn.classList.add('visible');
-
-      if (query.length < 2 || !isLoaded) {
-        closeDropdown();
-        return;
-      }
-
-      const lower = query.toLowerCase();
-      const results = allItems.filter(item => {
-        return [item.title, item.author, item.seller].some(field =>
-          field && String(field).toLowerCase().includes(lower)
-        );
-      });
-
-      renderResults(results, query);
-    }
-
-    input.addEventListener('input', handleInput);
-
-    clearBtn.addEventListener('click', () => {
-      input.value = '';
-      clearBtn.classList.remove('visible');
-      closeDropdown();
-      input.focus();
-    });
-
-    dropdown.addEventListener('click', e => {
-      const li = e.target.closest('.search-result-item');
-      if (!li) return;
-      const link = li.getAttribute('data-link');
-      const categoryPage = li.getAttribute('data-category-page') || 'index.html';
-      if (link) {
-        window.open(link, '_blank', 'noopener');
-      } else {
-        window.location.href = categoryPage;
-      }
-      closeDropdown();
-    });
-
-    document.addEventListener('click', e => {
-      if (!dropdown.contains(e.target) && !input.contains(e.target)) {
-        closeDropdown();
-      }
-    });
-
-    input.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        closeDropdown();
-        input.blur();
-      }
-    });
+        </div>
+      </div>
+    `;
+    return article;
   }
 
-  // Home page category rows
-  async function initHomePage() {
-    const anchor = qs('#home-cards-anchor');
-    if (!anchor) return;
+  function setupHeader(){
+    const searchInput = qs('#header-search-input');
+    const resultsContainer = qs('#header-search-results');
+    const clearBtn = qs('#search-clear');
+    const lens = qs('#search-lens');
+    const hamburger = qs('.hamburger');
+    const menuLinks = qs('.menu-links');
 
-    const wrapper = document.createElement('div');
-    wrapper.className = 'cat-rows';
+    const categories = [
+      {key:'best-seller',label:'Best Seller',href:'best-seller.html'},
+      {key:'books',label:'Books',href:'books.html'},
+      {key:'electronics',label:'Electronics',href:'electronics.html'},
+      {key:'foods',label:'Foods',href:'foods.html'},
+      {key:'kids-toys',label:'Kids Toys',href:'kids-toys.html'},
+      {key:'beauty',label:'Beauty',href:'beauty.html'},
+      {key:'others',label:'Others',href:'others.html'},
+    ];
 
-    for (const cat of CATEGORIES) {
+    if(menuLinks){
+      menuLinks.innerHTML = '';
+      const homeLi = document.createElement('li');
+      homeLi.innerHTML = `<a href="${resolveUrl('/')}">Home</a>`;
+      menuLinks.appendChild(homeLi);
+      categories.forEach(c=>{
+        const li = document.createElement('li');
+        li.innerHTML = `<a href="${resolveUrl(c.href)}">${escapeHtml(c.label)}</a>`;
+        menuLinks.appendChild(li);
+      });
+    }
+
+    if(hamburger && menuLinks){
+      hamburger.addEventListener('click', (e)=>{
+        e.stopPropagation();
+        menuLinks.classList.toggle('active');
+        const icon = hamburger.querySelector('i');
+        if(menuLinks.classList.contains('active')){ icon.classList.remove('fa-bars'); icon.classList.add('fa-times'); }
+        else { icon.classList.remove('fa-times'); icon.classList.add('fa-bars'); }
+      });
+      document.addEventListener('click', (e)=>{
+        if(menuLinks.classList.contains('active') && !e.target.closest('.menu-links') && !e.target.closest('.hamburger')){
+          menuLinks.classList.remove('active');
+          const icon = hamburger.querySelector('i');
+          if(icon){ icon.classList.remove('fa-times'); icon.classList.add('fa-bars'); }
+        }
+      });
+    }
+
+    let localIndex = [];
+    (async ()=>{
+      const files = ['/data/json_data.json','/data/best_seller.json','/data/books.json','/data/electronics.json','/data/foods.json','/data/kids-toys.json','/data/beauty.json','/data/others.json'];
+      const fetched = await Promise.all(files.map(f => fetchJson(f)));
+      const merged = fetched.flat();
+      const normalized = normalize(merged);
+      const map = new Map();
+      normalized.forEach(item=>{
+        const key = (item.link || item.title).toString();
+        if(!map.has(key)) map.set(key, item);
+      });
+      localIndex = Array.from(map.values());
+    })();
+
+    let timer;
+    if(searchInput){
+      searchInput.addEventListener('input', function(){
+        clearTimeout(timer);
+        const q = this.value.trim();
+        if(!q){
+          if(resultsContainer) resultsContainer.style.display='none';
+          if(clearBtn) clearBtn.style.display='none';
+          if(lens) lens.style.display='block';
+          return;
+        }
+        if(clearBtn) clearBtn.style.display='block';
+        if(lens) lens.style.display='none';
+        timer = setTimeout(()=>{
+          const matches = localIndex.length ? localIndex.filter(it => (it.title + ' ' + (it.author||'') + ' ' + (it.seller||'')).toLowerCase().includes(q.toLowerCase())) : [];
+          const seen = new Set();
+          const unique = [];
+          matches.forEach(m=>{
+            const id = m.link || m.title;
+            if(!seen.has(id)){ seen.add(id); unique.push(m); }
+          });
+          resultsContainer.innerHTML = '';
+          if(!unique.length){
+            resultsContainer.innerHTML = `<div class="no-result-box" style="padding:16px;text-align:center;color:#6b7280"><p>কোনো প্রোডাক্ট পাওয়া যায়নি!</p><button class="request-btn-small" onclick="triggerRequest('${escapeHtml(q)}')">ডিসকাউন্ট রিকুয়েস্ট পাঠান</button></div>`;
+          } else {
+            unique.slice(0,10).forEach(m=>{
+              const a = document.createElement('a'); a.className='result-item'; a.href = m.link || '#';
+              const thumb = m.img ? `<img src="${escapeHtml(m.img)}" alt="">` : `<div style="width:64px;height:64px;background:#f4f6f7;border-radius:6px"></div>`;
+              const meta = (m.author || m.seller) ? `<p>${escapeHtml(m.author || '')} ${m.author && m.seller ? ' • ' : ''}${escapeHtml(m.seller||'')}</p>` : '';
+              a.innerHTML = `${thumb}<div class="result-info"><h4>${escapeHtml(m.title)}</h4>${meta}</div>`;
+              a.target = '_blank'; a.rel = 'noopener';
+              resultsContainer.appendChild(a);
+            });
+          }
+          resultsContainer.style.display = 'block';
+        }, 160);
+      });
+
+      if(clearBtn) clearBtn.addEventListener('click', ()=>{
+        searchInput.value='';
+        resultsContainer.style.display='none';
+        clearBtn.style.display='none';
+        if(lens) lens.style.display='block';
+        searchInput.focus();
+      });
+      document.addEventListener('click', (e)=>{
+        if(!e.target.closest('.search-box') && resultsContainer) resultsContainer.style.display='none';
+      });
+    }
+  }
+
+  function injectPageTitle(){
+    // Disabled: Home title is now controlled via index.md H1
+  }
+
+  
+  const MAX_HOME_ITEMS = 8;
+
+async function renderHome(){
+    const root = document.createElement('div'); root.className = 'home-cats container';
+    const cats = [
+      { key:'best-seller', name:'Best Seller', file:'/data/best_seller.json', href:'best-seller.html' },
+      { key:'books', name:'Books', file:'/data/books.json', href:'books.html' },
+      { key:'electronics', name:'Electronics', file:'/data/electronics.json', href:'electronics.html' },
+      { key:'foods', name:'Foods', file:'/data/foods.json', href:'foods.html' },
+      { key:'kids-toys', name:'Kids Toys', file:'/data/kids-toys.json', href:'kids-toys.html' },
+      { key:'beauty', name:'Beauty', file:'/data/beauty.json', href:'beauty.html' },
+      { key:'others', name:'Others', file:'/data/others.json', href:'others.html' }
+    ];
+
+    for(const c of cats){
       const section = document.createElement('section');
-      section.className = 'cat-row';
+      section.className='cat-row';
+      section.dataset.key=c.key;
+      section.dataset.name=c.name;
 
-      const header = document.createElement('div');
-      header.className = 'cat-row-header';
+      const header = document.createElement('div'); header.className='cat-header';
+      const nameText = `Rokomari Promocode For ${c.name}`;
+      const titleEl = document.createElement('h3'); titleEl.innerHTML = `<span class="cat-name">${escapeHtml(nameText)}</span>`;
+      header.appendChild(titleEl);
 
-      const h = document.createElement('h2');
-      h.className = 'cat-row-title';
-      h.textContent = `Rokomari Promocode For ${cat.name}`;
-      header.appendChild(h);
-
-      const controls = document.createElement('div');
-      controls.className = 'cat-row-controls';
-
-      const leftBtn = document.createElement('button');
-      leftBtn.className = 'scroll-btn scroll-left';
-      leftBtn.setAttribute('aria-label', 'Scroll left');
-      leftBtn.innerHTML = '<i class="fas fa-chevron-left"></i>';
-
-      const rightBtn = document.createElement('button');
-      rightBtn.className = 'scroll-btn scroll-right';
-      rightBtn.setAttribute('aria-label', 'Scroll right');
-      rightBtn.innerHTML = '<i class="fas fa-chevron-right"></i>';
-
-      controls.appendChild(leftBtn);
-      controls.appendChild(rightBtn);
-      header.appendChild(controls);
+      const actions = document.createElement('div'); actions.className='cat-actions';
+      const prev = document.createElement('button'); prev.className='cat-btn prev'; prev.innerHTML='&#x25C0;';
+      const next = document.createElement('button'); next.className='cat-btn next'; next.innerHTML='&#x25B6;';
+      actions.appendChild(prev); actions.appendChild(next);
+      header.appendChild(actions);
       section.appendChild(header);
 
-      const trackWrapper = document.createElement('div');
-      trackWrapper.className = 'cat-row-track-wrapper';
+      const wrapper = document.createElement('div'); wrapper.className='cat-track-wrapper';
+      const track = document.createElement('div'); track.className='cat-track';
+      wrapper.appendChild(track);
+      section.appendChild(wrapper);
+      root.appendChild(section);
 
-      const track = document.createElement('div');
-      track.className = 'cat-row-track';
-      trackWrapper.appendChild(track);
-      section.appendChild(trackWrapper);
+      (
+async function load(catDef, sec){
+        const raw = await fetchJson(catDef.file);
+        let items = normalize(raw);
+        // Shuffle deterministically once per hour based on category key
+        items = hourlyShuffle(items, catDef.key || catDef.name || 'home');
+        sec._items = items;
+        sec._track = track;
+        sec._tx = 0;
+        sec._loadedCount = 0;
 
-      wrapper.appendChild(section);
+        const batch = Math.max(1, 4);
+        let idx = 0;
+        const total = items.length;
+        const first = Math.min(batch, total - idx);
+        appendItemsToTrack(sec, idx, first);
+        idx += first;
+        sec._loadedCount = idx;
 
-      // Load data
-      const items = await DataStore.getCategoryData(cat.key);
-      const subset = items.slice(0, 8);
-      subset.forEach(item => {
-        const card = createPromoCard(item);
-        track.appendChild(card);
-      });
-      const seeMore = createSeeMoreCard(cat.name, cat.page);
-      track.appendChild(seeMore);
+        next.addEventListener('click', ()=> onNextClick(sec, catDef));
+        prev.addEventListener('click', ()=> slideCategory(sec, -1));
 
-      const scrollAmount = () => trackWrapper.clientWidth * 0.8;
+        // Save info for swipe as well
+        sec._nextIndex = idx;
+        sec._batchSize = batch;
+        sec._catDef = catDef;
 
-      leftBtn.addEventListener('click', () => {
-        trackWrapper.scrollBy({ left: -scrollAmount(), behavior: 'smooth' });
-      });
-      rightBtn.addEventListener('click', () => {
-        trackWrapper.scrollBy({ left: scrollAmount(), behavior: 'smooth' });
-      });
+        enableSwipe(wrapper, sec);
+
+        setTimeout(()=>updateButtonsVisibility(sec), 160);
+      })(c, section);
     }
 
-    anchor.appendChild(wrapper);
+    // ⬇⬇⬇ NEW INSERTION LOGIC FOR HOME SECTIONS ⬇⬇⬇
+    // Prefer explicit anchor if present (so content in index.md can stay on top)
+    const anchor = qs('#home-cards-anchor');
+
+    if (anchor && anchor.parentNode) {
+      // Insert the home sections right AFTER the anchor
+      anchor.parentNode.insertBefore(root, anchor.nextSibling);
+    } else {
+      // Fallback to old behavior if no anchor exists
+      const headerNode = qs('.modern-header');
+      if (headerNode && headerNode.parentNode) {
+        headerNode.parentNode.insertBefore(
+          root,
+          headerNode.nextSibling?.nextSibling || headerNode.nextSibling
+        );
+      } else {
+        document.body.insertBefore(root, document.body.firstChild);
+      }
+    }
   }
 
-  // Category pages
-  async function initCategoryPage() {
-    const main = qs('#main[data-cards="true"]');
-    if (!main) return;
+  function appendItemsToTrack(section, startIndex, count){
+    const track = section._track;
+    const items = section._items || [];
+    const slice = items.slice(startIndex, startIndex + count);
+    slice.forEach((it, idx)=>{
+      const wrap = document.createElement('div'); wrap.className='cat-item';
+      const card = createCard(it);
+      card.style.animationDelay = String((startIndex + idx) * 40) + 'ms';
+      wrap.appendChild(card); track.appendChild(wrap);
+    });
+    section._loadedCount = (section._loadedCount || 0) + slice.length;
+    if(section._loadedCount >= (section._items || []).length){
+      addSeeMoreCard(section);
+    }
+    setTimeout(()=>updateButtonsVisibility(section), 120);
+  }
 
-    const src = main.getAttribute('data-src');
-    if (!src) return;
+  
+function addSeeMoreCard(section){
+    if(!section || !section._track) return;
+    if(section._track.querySelector('.cat-item.see-more')) return;
+    const wrap = document.createElement('div'); 
+    wrap.className = 'cat-item see-more';
 
-    const grid = document.createElement('div');
-    grid.className = 'promo-grid';
-    main.appendChild(grid);
+    // Map home sections to their real category URLs
+    const key = section.dataset.key || '';
+    const readable = section.dataset.name || key || 'আরও দেখুন';
+    const map = {
+      'best-seller': '/rokomari-best-seller/',
+      'books': '/rokomari-book/',
+      'electronics': '/rokomari-electronics/',
+      'foods': '/rokomari-foods/',
+      'kids-toys': '/rokomari-kids-toys/',
+      'beauty': '/rokomari-beauty/',
+      'others': '/rokomari-others/'
+    };
+    const link = map[key] || ('/' + key + '/');
 
-    const items = await fetchJson(src);
-    if (!items.length) {
-      const p = document.createElement('p');
-      p.textContent = 'এই ক্যাটাগরির জন্য এখনো কোনো অফার যোগ করা হয়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।';
-      main.appendChild(p);
+    const inner = document.createElement('div');
+    inner.className = 'see-more-card';
+    inner.innerHTML = `
+      <div>আরও দেখুন — ${escapeHtml(readable)}</div>
+      <a href="${resolveUrl(link)}">See all ${escapeHtml(readable)}</a>
+    `;
+    wrap.appendChild(inner);
+    section._track.appendChild(wrap);
+  }
+
+  function onNextClick(section, catDef){
+    const items = section._items || [];
+    if(!items.length) return;
+
+    const loaded = section._loadedCount || 0;
+    const nextIdx = section._nextIndex || loaded || 0;
+
+    // Only ever load up to MAX_HOME_ITEMS cards on home sections.
+    if(nextIdx < items.length && loaded < MAX_HOME_ITEMS){
+      const remainingAllowed = Math.max(0, MAX_HOME_ITEMS - loaded);
+      const toAdd = Math.min(section._batchSize || 4, items.length - nextIdx, remainingAllowed);
+      if(toAdd > 0){
+        appendItemsToTrack(section, nextIdx, toAdd);
+        section._nextIndex = nextIdx + toAdd;
+
+        // If we've reached limit or the end of items, ensure the "See more" card exists
+        if((section._loadedCount || 0) >= MAX_HOME_ITEMS || (section._loadedCount || 0) >= items.length){
+          addSeeMoreCard(section);
+        }
+
+        setTimeout(()=> slideCategory(section, +1), 80);
+        return;
+      }
+    }
+
+    // Otherwise just slide among existing cards
+    slideCategory(section, +1);
+  }
+
+  function getItemFullWidth(track){
+    const gap = parseFloat(getComputedStyle(track).gap || 16);
+    const first = track.children[0];
+    if(!first) return 300 + gap;
+    const w = first.getBoundingClientRect().width;
+    return w + gap;
+  }
+
+  function getVisibleWidth(track){
+    const wrapper = track.parentElement;
+    return wrapper.getBoundingClientRect().width;
+  }
+
+  function computeVisibleCount(){
+    const w = Math.max(window.innerWidth || 1024, 320);
+    if (w < 600) return 1;
+    if (w < 880) return 2;
+    if (w < 1100) return 3;
+    return 4;
+  }
+
+  function updateButtonsVisibility(section){
+    if(!section || !section._track) return;
+    const track = section._track;
+    const items = Array.from(track.children);
+    if(!items.length) return;
+    const itemW = getItemFullWidth(track);
+    const totalWidth = items.length * itemW;
+    const visWidth = getVisibleWidth(track);
+    const prevBtn = section.querySelector('.cat-btn.prev');
+    const nextBtn = section.querySelector('.cat-btn.next');
+    const curTx = track._tx || 0;
+    const maxLeft = Math.max(0, totalWidth - visWidth);
+    if(prevBtn) prevBtn.style.display = (Math.abs(curTx) > 0) ? 'flex' : 'none';
+    if(nextBtn) nextBtn.style.display = (totalWidth > visWidth && Math.abs(curTx) < maxLeft) ? 'flex' : 'none';
+  }
+
+  function slideCategory(section, direction){
+    const track = section._track;
+    if(!track) return;
+    const items = Array.from(track.children);
+    if(!items.length) return;
+    const itemW = getItemFullWidth(track);
+    const visible = computeVisibleCount();
+    const totalWidth = items.length * itemW;
+    const visibleWidth = visible * itemW;
+    const maxLeft = Math.max(0, totalWidth - visibleWidth);
+    const curTx = track._tx || 0;
+    const moveBy = itemW * Math.max(1, visible);
+    let newTx = curTx - direction * moveBy;
+    if(Math.abs(newTx) > maxLeft) newTx = -maxLeft;
+    if(newTx > 0) newTx = 0;
+    track.style.transform = `translateX(${newTx}px)`;
+    track._tx = newTx;
+    updateButtonsVisibility(section);
+  }
+
+  
+  function enableSwipe(wrapper, section){
+    let startX = 0;
+    let curX = 0;
+    let isDown = false;
+
+    wrapper.addEventListener('touchstart', e => {
+      startX = e.touches[0].clientX;
+      curX = startX;
+      isDown = true;
+    });
+
+    wrapper.addEventListener('touchmove', e => {
+      if (!isDown) return;
+      curX = e.touches[0].clientX;
+      const dx = curX - startX;
+      const baseTx = section._track._tx || 0;
+      section._track.style.transform = `translateX(${baseTx + dx}px)`;
+    });
+
+    wrapper.addEventListener('touchend', e => {
+      if (!isDown) return;
+      isDown = false;
+
+      const dx = curX - startX;
+      const threshold = 40;
+
+      if (Math.abs(dx) > threshold) {
+        if (dx < 0) {
+          // swipe left → same as clicking Next button
+          if (typeof onNextClick === 'function' && section._catDef) {
+            onNextClick(section, section._catDef);
+          } else {
+            slideCategory(section, +1);
+          }
+        } else {
+          // swipe right → go back
+          slideCategory(section, -1);
+        }
+      } else {
+        // small drag → snap back
+        section._track.style.transform = `translateX(${section._track._tx || 0}px)`;
+      }
+
+      startX = 0;
+      curX = 0;
+    });
+
+    wrapper.addEventListener('mouseleave', () => {
+      if (isDown) {
+        isDown = false;
+        section._track.style.transform = `translateX(${section._track._tx || 0}px)`;
+      }
+    });
+  }
+
+  
+async function renderStandard(mainEl){
+    // prefer page-specific data-src, otherwise check explicit global JSON_DATA_PATH if allowed
+    const dataSrc = mainEl?.dataset?.src || null;
+
+    // If no source provided and no in-memory data, do not render anything.
+    if(
+      !dataSrc &&
+      !(Array.isArray(window.rokomariData) && window.rokomariData.length) &&
+      !(window.FORCE_LOAD_CARDS && typeof window.JSON_DATA_PATH === 'string' && window.JSON_DATA_PATH)
+    ){
       return;
     }
 
-    items.forEach(item => {
-      const card = createPromoCard(item);
-      grid.appendChild(card);
-    });
-  }
+    let raw = [];
+    if(Array.isArray(window.rokomariData) && window.rokomariData.length){
+      raw = window.rokomariData;
+    } else if(dataSrc){
+      raw = await fetchJson(dataSrc);
+    } else if(window.FORCE_LOAD_CARDS && typeof window.JSON_DATA_PATH === 'string' && window.JSON_DATA_PATH){
+      raw = await fetchJson(window.JSON_DATA_PATH);
+    } else {
+      raw = [];
+    }
 
-  // Hamburger
-  function initHamburger() {
-    const toggle = qs('.nav-toggle');
-    const nav = qs('.main-nav');
-    if (!toggle || !nav) return;
+    // Derive a category key from the dataSrc path, e.g. "/data/books.json" -> "books"
+    let catKey = '';
+    if(typeof dataSrc === 'string'){
+      const m = dataSrc.match(/\/data\/([^./]+)\.json/i);
+      if(m) catKey = m[1];
+    }
 
-    toggle.addEventListener('click', e => {
-      e.stopPropagation();
-      nav.classList.toggle('open');
-      toggle.classList.toggle('open');
-    });
+    let all = normalize(raw);
+    // Shuffle deterministically once per hour per category
+    all = hourlyShuffle(all, catKey || 'category');
 
-    document.addEventListener('click', e => {
-      if (!nav.contains(e.target) && !toggle.contains(e.target)) {
-        nav.classList.remove('open');
-        toggle.classList.remove('open');
+    // Priority sort: items appearing in best_seller.json come first
+    try {
+      const bs = await fetchJson('/data/best_seller.json');
+      const titles = new Set(bs.map(it=> (it.title||'').trim().toLowerCase()));
+      all.sort((a,b)=>{
+        const at = titles.has((a.title||'').toLowerCase());
+        const bt = titles.has((b.title||'').toLowerCase());
+        return at===bt?0:(at?-1:1);
+      });
+    } catch(e) { console.warn('priority sort failed',e);}
+    window._all_index = all;
+
+    let cards = qs('#cardsArea', mainEl);
+    if(!cards){
+      cards = document.createElement('div');
+      cards.id = 'cardsArea';
+      cards.className = 'cards-area container';
+      mainEl.appendChild(cards);
+    } else {
+      cards.className = 'cards-area container';
+    }
+
+    const PAGE_SIZE = 10;
+    let idx = 0;
+    let loadMoreBtn = null;
+
+    function appendBatch(){
+      if(idx >= all.length) return;
+      const slice = all.slice(idx, idx + PAGE_SIZE);
+      slice.forEach(it => cards.appendChild(createCard(it)));
+      idx += slice.length;
+      if(loadMoreBtn && idx >= all.length){
+        loadMoreBtn.style.display = 'none';
       }
-    });
+    }
 
-    qsa('.main-nav a').forEach(link => {
-      link.addEventListener('click', () => {
-        nav.classList.remove('open');
-        toggle.classList.remove('open');
+    // initial load
+    appendBatch();
+
+    // create / reuse "আরও দেখুন" button
+    loadMoreBtn = qs('.cards-load-more', mainEl);
+    if(!loadMoreBtn){
+      loadMoreBtn = document.createElement('button');
+      loadMoreBtn.type = 'button';
+      loadMoreBtn.className = 'btn cards-load-more';
+      loadMoreBtn.textContent = 'আরও দেখুন';
+      loadMoreBtn.style.margin = '18px auto 4px';
+      loadMoreBtn.style.display = (all.length > PAGE_SIZE) ? 'block' : 'none';
+      mainEl.appendChild(loadMoreBtn);
+    } else {
+      loadMoreBtn.style.display = (all.length > PAGE_SIZE && idx < all.length) ? 'block' : 'none';
+    }
+
+    if(loadMoreBtn){
+      loadMoreBtn.onclick = appendBatch;
+    }
+}
+
+  function attachImageSkeletons(){
+    document.querySelectorAll('.card .media img').forEach(img=>{
+      if(img.dataset._attached) return;
+      img.dataset._attached = 1;
+      const wrapper = img.parentNode;
+      const sk = document.createElement('div'); sk.className = 'img-skel';
+      wrapper.insertBefore(sk, img);
+      img.style.opacity = 0;
+      img.addEventListener('load', ()=>{
+        img.style.transition='opacity .35s';
+        img.style.opacity = 1;
+        if(sk && sk.parentNode) sk.parentNode.removeChild(sk);
+        updateAllButtons();
+      });
+      img.addEventListener('error', ()=>{
+        if(sk && sk.parentNode) sk.parentNode.removeChild(sk);
+        updateAllButtons();
       });
     });
   }
+  setTimeout(()=>attachImageSkeletons(), 250);
+  const mut = new MutationObserver(()=>attachImageSkeletons());
+  mut.observe(document.body, { childList:true, subtree:true });
 
-  document.addEventListener('DOMContentLoaded', () => {
-    initHeaderSearch();
-    initHamburger();
-    initHomePage();
-    initCategoryPage();
+  function updateAllButtons(){
+    qsa('.cat-row').forEach(section=>{
+      if(section._track) updateButtonsVisibility(section);
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    setupHeader();
+
+    // normalize and compare path against SITE_BASE aware roots
+    const path = (location.pathname || '/').replace(/\/$/, '') || '/';
+    const base = SITE_BASE || '';
+    const isHome = (path === '' || path === base || path === base + '/' || path === '/' || path === '');
+    if(isHome) {
+      renderHome();
+      return;
+    }
+
+    // Prefer element with explicit data-src (for category pages we put <main data-src="..."> inside the page content)
+    // If no such element exists, fall back to the first <main> in the layout, then document.body.
+    const pageDataSrcEl = document.querySelector('[data-src]');
+    const mainElCandidate = pageDataSrcEl || qs('main') || document.body;
+
+    // Determine whether to render cards:
+    // - element has data-src OR
+    // - in-memory window.rokomariData exists OR
+    // - FORCE_LOAD_CARDS is true AND JSON_DATA_PATH is set
+    const hasSrc = !!(mainElCandidate && mainElCandidate.dataset && mainElCandidate.dataset.src);
+    const hasInMemory = Array.isArray(window.rokomariData) && window.rokomariData.length;
+    const hasGlobalJson = (typeof window.JSON_DATA_PATH === 'string' && window.JSON_DATA_PATH);
+    const force = !!window.FORCE_LOAD_CARDS;
+
+    if(hasSrc || hasInMemory || (force && hasGlobalJson)){
+      renderStandard(mainElCandidate);
+    } else {
+      // intentionally do nothing — no cards for this page
+    }
   });
+
+  window.triggerRequest = function(searchTerm){
+    const searchInput = qs('#header-search-input');
+    const resultsContainer = qs('#header-search-results');
+    if(resultsContainer) resultsContainer.style.display='none';
+    if(searchInput){
+      searchInput.value='';
+      searchInput.blur();
+    }
+    const requestArea = qs('#request-area') || qs('#footer') || null;
+    const productInput = qs('#product-name');
+    if(requestArea){
+      requestArea.scrollIntoView({behavior:'smooth'});
+      if(productInput){
+        productInput.value = searchTerm;
+        setTimeout(()=>productInput.focus(), 600);
+      }
+    } else {
+      alert('রিকোয়েস্ট ফর্মের জন্য পেজের নিচে যান।');
+    }
+  };
+
 })();
